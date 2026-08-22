@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, QTimer
+from PySide6.QtGui import QColor, QPaintEvent, QPainter, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -15,9 +16,59 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSlider,
+    QStyle,
+    QStyleOptionSlider,
     QVBoxLayout,
     QWidget,
 )
+
+
+class TimelineSlider(QSlider):
+    def __init__(self, orientation: Qt.Orientation, parent: QWidget | None = None) -> None:
+        super().__init__(orientation, parent)
+        self.start_marker_ms: int | None = None
+        self.end_marker_ms: int | None = None
+
+    def set_start_marker(self, position_ms: int | None) -> None:
+        self.start_marker_ms = position_ms
+        self.update()
+
+    def set_end_marker(self, position_ms: int | None) -> None:
+        self.end_marker_ms = position_ms
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+
+        if self.maximum() <= 0:
+            return
+
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        groove = self.style().subControlRect(
+            QStyle.ComplexControl.CC_Slider,
+            option,
+            QStyle.SubControl.SC_SliderGroove,
+            self,
+        )
+        painter = QPainter(self)
+        for position_ms, color in (
+            (self.start_marker_ms, "#e05252"),
+            (self.end_marker_ms, "#4caf72"),
+        ):
+            if position_ms is None:
+                continue
+
+            marker_x = groove.left() + round(
+                groove.width() * position_ms / self.maximum()
+            )
+            painter.setPen(QPen(QColor(color), 3))
+            painter.drawLine(
+                marker_x,
+                groove.top() - 6,
+                marker_x,
+                groove.bottom() + 6,
+            )
 
 
 class ClipQueueWindow(QMainWindow):
@@ -79,7 +130,7 @@ class ClipQueueWindow(QMainWindow):
         )
 
         # Video position slider
-        self.timeline = QSlider(Qt.Orientation.Horizontal)
+        self.timeline = TimelineSlider(Qt.Orientation.Horizontal)
         self.timeline.setRange(0, 0)
         self.timeline.setTracking(True)
         # Update the playback UI every 10 milliseconds ( FPS)
@@ -198,6 +249,8 @@ class ClipQueueWindow(QMainWindow):
         self.end_position_ms = None
 
         self.timeline.setValue(0)
+        self.timeline.set_start_marker(None)
+        self.timeline.set_end_marker(None)
         self.selection_label.setText("Selected range: none")
 
         clip_number = self.current_index + 1
@@ -273,6 +326,7 @@ class ClipQueueWindow(QMainWindow):
             return
 
         self.start_position_ms = self.player.position()
+        self.timeline.set_start_marker(self.start_position_ms)
         self.update_selection_label()
 
     def set_end_position(self) -> None:
@@ -281,6 +335,7 @@ class ClipQueueWindow(QMainWindow):
             return
 
         self.end_position_ms = self.player.position()
+        self.timeline.set_end_marker(self.end_position_ms)
         self.update_selection_label()
     def delete_clip(self) -> None:
         if not self.video_files:
